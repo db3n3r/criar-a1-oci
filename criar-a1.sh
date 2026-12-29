@@ -24,14 +24,27 @@ ja_existe() {
   oci compute instance list --compartment-id "$COMPARTMENT_ID" \
     --display-name "$NOME" --all \
     --query 'length(data[?"lifecycle-state"!=`TERMINATED` && "lifecycle-state"!=`TERMINATING`])' \
-    --raw-output 2>/dev/null
+    --raw-output 2>>"$LOG"
 }
 
 tentativa=0
+falhas_consulta=0
 log "Iniciando. Nome: $NOME. Intervalo: ${INTERVALO}s. Log: $LOG"
 
 while true; do
-  existentes="$(ja_existe)"
+  # Sem saber o que já existe, tentar criar poderia gerar uma segunda instância.
+  if ! existentes="$(ja_existe)"; then
+    falhas_consulta=$((falhas_consulta + 1))
+    if [[ $falhas_consulta -ge 5 ]]; then
+      log "ERRO: a consulta de instâncias falhou $falhas_consulta vezes seguidas. Parando para análise."
+      exit 1
+    fi
+    log "Não foi possível consultar as instâncias. Nova consulta em ${INTERVALO}s."
+    sleep "$INTERVALO"
+    continue
+  fi
+  falhas_consulta=0
+
   if [[ "$existentes" =~ ^[1-9] ]]; then
     log "Já existe uma instância '$NOME' ativa. Encerrando."
     exit 0
